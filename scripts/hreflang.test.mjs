@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -62,7 +63,7 @@ function loadMetadata({ chineseDocs = [], chineseBlogPosts = [] } = {}) {
 
 test('cross-site hreflang uses canonical Chinese URLs without redirects', () => {
   const { generateHreflangLinks } = loadMetadata({
-    chineseDocs: ['k8s/QA'],
+    chineseDocs: ['advanced/k8s/QA'],
     chineseBlogPosts: ['what-is-sealos'],
   });
   const cases = [
@@ -104,6 +105,10 @@ test('pages without a Chinese counterpart do not advertise a Chinese 404', () =>
     '/railway-alternative',
     '/blog/kubernetes-vs-docker',
     '/docs/guides/app-deploy/create-app',
+    '/docs/advanced/architecture',
+    '/docs/quick-start',
+    '/docs/guides/devbox/develop',
+    '/docs/k8s/advanced-guide/image-build-standardized',
   ]) {
     const links = generateHreflangLinks(pathname);
     assert.equal(
@@ -117,9 +122,69 @@ test('pages without a Chinese counterpart do not advertise a Chinese 404', () =>
   }
 });
 
+test('docs emit Chinese alternates only for the audited cross-site pairs', () => {
+  const metadata = loadMetadata();
+  const { ZH_CN_DOCS_PATH_PAIRS } = metadata;
+  const { generateHreflangLinks } = loadMetadata({
+    chineseDocs: ZH_CN_DOCS_PATH_PAIRS.map(([, chinesePath]) =>
+      chinesePath === '/docs/index' ? '' : chinesePath.slice('/docs/'.length),
+    ),
+  });
+
+  assert.equal(ZH_CN_DOCS_PATH_PAIRS.length, 81);
+  assert.equal(
+    new Set(ZH_CN_DOCS_PATH_PAIRS.map(([, chinesePath]) => chinesePath)).size,
+    81,
+  );
+  for (const [englishPath, chinesePath] of ZH_CN_DOCS_PATH_PAIRS) {
+    const expectedChinesePath =
+      chinesePath === '/docs/index' ? '/docs' : chinesePath;
+    const links = generateHreflangLinks(englishPath);
+    assert.equal(
+      links.find((link) => link.hrefLang === 'zh-CN')?.href,
+      `https://sealos.cn${expectedChinesePath}`,
+      englishPath,
+    );
+  }
+  assert.equal(
+    generateHreflangLinks('/docs').find((link) => link.hrefLang === 'zh-CN')
+      ?.href,
+    'https://sealos.cn/docs',
+  );
+});
+
+test('every audited docs pair has English and Chinese MDX sources', () => {
+  const { ZH_CN_DOCS_PATH_PAIRS } = loadMetadata();
+  const docsRoot = path.resolve('content/docs');
+  for (const [englishPath, chinesePath] of ZH_CN_DOCS_PATH_PAIRS) {
+    for (const [route, locale] of [
+      [englishPath, 'en'],
+      [englishPath, 'zh-cn'],
+    ]) {
+      const relativePath =
+        route === '/docs' ? 'index' : route.slice('/docs/'.length);
+      const candidates = [
+        `${relativePath}.${locale}.mdx`,
+        `${relativePath}/index.${locale}.mdx`,
+      ];
+      assert.ok(
+        candidates.some((candidate) => {
+          try {
+            readFileSync(path.join(docsRoot, candidate));
+            return true;
+          } catch {
+            return false;
+          }
+        }),
+        `${route} is missing ${locale} MDX`,
+      );
+    }
+  }
+});
+
 test('Chinese canonicals keep the root slash and omit non-root trailing slashes', () => {
   const { generatePageMetadata } = loadMetadata({
-    chineseDocs: ['self-hosting/install'],
+    chineseDocs: ['advanced/self-hosting/install'],
   });
   assert.equal(
     generatePageMetadata({ pathname: '/products/databases', lang: 'zh-cn' })
