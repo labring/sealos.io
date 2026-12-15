@@ -129,6 +129,11 @@ test('pages without a Chinese counterpart do not advertise a Chinese 404', () =>
     '/ai-quick-reference',
     '/railway-alternative',
     '/blog/kubernetes-vs-docker',
+    '/blog/what-is-docker',
+    '/blog/what-is-kubernetes',
+    '/blog/what-is-rustfs',
+    '/blog/how-to-deploy-affine-open-source-notion-alternative',
+    '/products/app-store/fastgpt-pro',
     '/docs/guides/app-deploy/create-app',
     '/docs/advanced/architecture',
     '/docs/quick-start',
@@ -144,6 +149,66 @@ test('pages without a Chinese counterpart do not advertise a Chinese 404', () =>
     assert.equal(links.length, 2, pathname);
     assert.equal(links[0].href, `https://sealos.io${pathname}/`);
     assert.equal(links[1].href, `https://sealos.io${pathname}/`);
+  }
+});
+
+test('translated overseas blog files do not create unavailable Chinese alternates', () => {
+  const slugs = [
+    'what-is-sealos',
+    'what-is-kubernetes',
+    'what-is-rustfs',
+    'what-is-docker',
+    'what-is-redis',
+    'what-is-yaml',
+    'what-is-vibe-coding',
+    'how-to-deploy-affine-open-source-notion-alternative',
+    'how-to-deploy-and-configure-flarum-using-docker',
+    'how-to-deploy-and-configure-meilisearch-using-docker',
+    'ai-devbox-build-waf-guide',
+    'local-to-cloud-development-migration-sealos-devbox',
+    'sealos-devbox-commit-performance-optimization',
+    'sealos-envoy-vs-nginx-2000-tenants',
+    'sealos-higress-ingress-performance-optimization-minute-to-second',
+  ];
+  const { generateHreflangLinks } = loadMetadata({
+    chineseBlogPosts: slugs,
+  });
+  for (const slug of slugs) {
+    const links = generateHreflangLinks(`/blog/${slug}`);
+    assert.equal(
+      links.some((link) => link.hrefLang === 'zh-CN'),
+      slug === 'what-is-sealos',
+      slug,
+    );
+  }
+});
+
+test('App Store alternates are limited to audited Chinese template routes', () => {
+  const { ZH_CN_APP_STORE_SLUGS, generateHreflangLinks } = loadMetadata();
+  assert.equal(ZH_CN_APP_STORE_SLUGS.size, 227);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('fastgpt-pro'), false);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('affine'), true);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('astrbot'), true);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('deepseek-harness'), true);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('maibot'), true);
+  assert.equal(ZH_CN_APP_STORE_SLUGS.has('postgrest'), true);
+  for (const slug of ZH_CN_APP_STORE_SLUGS) {
+    assert.equal(
+      generateHreflangLinks(`/products/app-store/${slug}`).find(
+        (link) => link.hrefLang === 'zh-CN',
+      )?.href,
+      `https://sealos.cn/products/app-store/${slug}`,
+      slug,
+    );
+  }
+  for (const slug of ['fastgpt-pro', 'not-a-real-template']) {
+    assert.equal(
+      generateHreflangLinks(`/products/app-store/${slug}`).some(
+        (link) => link.hrefLang === 'zh-CN',
+      ),
+      false,
+      slug,
+    );
   }
 });
 
