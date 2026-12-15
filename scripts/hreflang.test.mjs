@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import test from 'node:test';
@@ -9,7 +9,36 @@ import ts from 'typescript';
 
 const require = createRequire(import.meta.url);
 
-function loadMetadata({ chineseDocs = [], chineseBlogPosts = [] } = {}) {
+function collectDocsSources() {
+  const docsRoot = path.resolve('content/docs');
+  const sources = new Map();
+  const walk = (directory) => {
+    for (const entry of readdirSync(directory, {
+      withFileTypes: true,
+    })) {
+      const absolutePath = path.join(directory, entry.name);
+      if (entry.isDirectory()) {
+        walk(absolutePath);
+        continue;
+      }
+      const localeMatch = entry.name.match(/\.(en|zh-cn)\.mdx?$/);
+      if (!localeMatch) continue;
+      const locale = localeMatch[1];
+      const relativePath = path.relative(docsRoot, absolutePath);
+      const slugs = relativePath
+        .replace(/\.mdx?$/, '')
+        .slice(0, -(locale.length + 1))
+        .split('/')
+        .filter((segment) => segment && segment !== 'index');
+      const key = `${locale}:${slugs.join('/')}`;
+      sources.set(key, { slugs });
+    }
+  };
+  walk(docsRoot);
+  return sources;
+}
+
+function loadMetadata({ chineseBlogPosts = [] } = {}) {
   const filename = fileURLToPath(
     new URL('../lib/utils/metadata.ts', import.meta.url),
   );
@@ -17,10 +46,8 @@ function loadMetadata({ chineseDocs = [], chineseBlogPosts = [] } = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const exports = {};
-  const chineseDocsSet = new Set(chineseDocs);
+  const docsSources = collectDocsSources();
   const chineseBlogSet = new Set(chineseBlogPosts);
-  const hasChineseDoc = (slugs, lang) =>
-    lang === 'zh-cn' && chineseDocsSet.has(slugs.join('/'));
   compileFunction(compiled, ['exports', 'require'], { filename })(
     exports,
     (id) => {
@@ -33,9 +60,8 @@ function loadMetadata({ chineseDocs = [], chineseBlogPosts = [] } = {}) {
       if (id === '@/lib/source') {
         return {
           source: {
-            getPage: (slugs, lang) => {
-              return hasChineseDoc(slugs, lang) ? { slugs } : null;
-            },
+            getPage: (slugs, lang) =>
+              docsSources.get(`${lang}:${slugs.join('/')}`) ?? null,
           },
           blog: {
             getPage: (slugs, lang) =>
@@ -63,7 +89,6 @@ function loadMetadata({ chineseDocs = [], chineseBlogPosts = [] } = {}) {
 
 test('cross-site hreflang uses canonical Chinese URLs without redirects', () => {
   const { generateHreflangLinks } = loadMetadata({
-    chineseDocs: ['advanced/k8s/QA'],
     chineseBlogPosts: ['what-is-sealos'],
   });
   const cases = [
@@ -123,13 +148,7 @@ test('pages without a Chinese counterpart do not advertise a Chinese 404', () =>
 });
 
 test('docs emit Chinese alternates only for the audited cross-site pairs', () => {
-  const metadata = loadMetadata();
-  const { ZH_CN_DOCS_PATH_PAIRS } = metadata;
-  const { generateHreflangLinks } = loadMetadata({
-    chineseDocs: ZH_CN_DOCS_PATH_PAIRS.map(([, chinesePath]) =>
-      chinesePath === '/docs/index' ? '' : chinesePath.slice('/docs/'.length),
-    ),
-  });
+  const { ZH_CN_DOCS_PATH_PAIRS, generateHreflangLinks } = loadMetadata();
 
   assert.equal(ZH_CN_DOCS_PATH_PAIRS.length, 81);
   assert.equal(
@@ -151,6 +170,36 @@ test('docs emit Chinese alternates only for the audited cross-site pairs', () =>
       ?.href,
     'https://sealos.cn/docs',
   );
+});
+
+test('restructured docs validate real English sources and map to canonical Chinese URLs', () => {
+  const { generateHreflangLinks, generatePageMetadata } = loadMetadata();
+  const cases = [
+    [
+      '/docs/self-hosting/install',
+      'https://sealos.cn/docs/advanced/self-hosting/install',
+    ],
+    [
+      '/docs/k8s/quick-start/install-cli',
+      'https://sealos.cn/docs/advanced/k8s/getting-started/install-cli',
+    ],
+    [
+      '/docs/system-design/system-architecture',
+      'https://sealos.cn/docs/advanced/system-design/system-architecture',
+    ],
+  ];
+  for (const [englishPath, chineseUrl] of cases) {
+    const links = generateHreflangLinks(englishPath);
+    assert.equal(
+      links.find((link) => link.hrefLang === 'zh-CN')?.href,
+      chineseUrl,
+    );
+    assert.equal(
+      generatePageMetadata({ pathname: englishPath, lang: 'zh-cn' }).alternates
+        .canonical,
+      chineseUrl,
+    );
+  }
 });
 
 test('every audited docs pair has English and Chinese MDX sources', () => {
@@ -183,9 +232,7 @@ test('every audited docs pair has English and Chinese MDX sources', () => {
 });
 
 test('Chinese canonicals keep the root slash and omit non-root trailing slashes', () => {
-  const { generatePageMetadata } = loadMetadata({
-    chineseDocs: ['advanced/self-hosting/install'],
-  });
+  const { generatePageMetadata } = loadMetadata();
   assert.equal(
     generatePageMetadata({ pathname: '/products/databases', lang: 'zh-cn' })
       .alternates.canonical,

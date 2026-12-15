@@ -350,6 +350,7 @@ function getCleanPath(pathname?: string | null): string {
 function getZhCnPathname(pathname?: string | null): string | null {
   const cleanPath = getCleanPath(pathname);
   if (!cleanPath) return ROOT_PATH;
+  const englishPath = cleanPath === '/docs/index' ? '/docs' : cleanPath;
 
   if (cleanPath === '/products/databases') return '/products/database';
   if (
@@ -366,13 +367,13 @@ function getZhCnPathname(pathname?: string | null): string | null {
     return blog.getPage(slugs, 'zh-cn') ? cleanPath : null;
   }
 
-  const chinesePath = ZH_CN_DOCS_PATH_BY_ENGLISH_PATH.get(cleanPath);
+  const chinesePath = ZH_CN_DOCS_PATH_BY_ENGLISH_PATH.get(englishPath);
   if (!chinesePath) return null;
   const slugs =
-    chinesePath === '/docs/index'
+    englishPath === '/docs'
       ? []
-      : chinesePath.slice('/docs/'.length).split('/');
-  if (!source.getPage(slugs, 'zh-cn')) {
+      : englishPath.slice('/docs/'.length).split('/');
+  if (!source.getPage(slugs, 'en')) {
     return null;
   }
   return chinesePath === '/docs/index' ? '/docs' : chinesePath;
