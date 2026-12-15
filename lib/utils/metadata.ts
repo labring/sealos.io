@@ -23,8 +23,28 @@ const CANONICAL_DOMAIN = 'https://sealos.io';
 const ROOT_PATH = '/';
 const DOMAIN_MAP: Record<string, string> = {
   en: 'https://sealos.io',
-  'zh-cn': 'https://sealos.run',
+  'zh-cn': 'https://sealos.cn',
 };
+
+const ZH_CN_DOCS_PATH_PREFIXES: Array<[string, string]> = [
+  ['/docs/k8s/advanced-guide', '/docs/advanced/k8s/advanced-topics'],
+  ['/docs/k8s/operations/build-image', '/docs/advanced/k8s/cluster-image'],
+  ['/docs/k8s/operations/run-cluster', '/docs/advanced/k8s/cluster-run'],
+  ['/docs/k8s/quick-start', '/docs/advanced/k8s/getting-started'],
+  [
+    '/docs/k8s/reference/sealctl',
+    '/docs/advanced/k8s/command-reference/sealctl',
+  ],
+  ['/docs/k8s/reference/sealos', '/docs/advanced/k8s/sealos-cli'],
+  ['/docs/k8s/operations/registry', '/docs/advanced/k8s/registry'],
+  [
+    '/docs/k8s/lifecycle-management',
+    '/docs/advanced/k8s/cluster-run/lifecycle-management',
+  ],
+  ['/docs/system-design', '/docs/advanced/system-design'],
+  ['/docs/self-hosting', '/docs/advanced/self-hosting'],
+  ['/docs/guides/cronjob', '/docs/guides/cron-jobs'],
+];
 
 function normalizePathname(pathname?: string | null): string {
   if (!pathname) return ROOT_PATH;
@@ -50,6 +70,58 @@ function buildUrl(baseUrl: string, pathname?: string | null): string {
     : `${baseUrl}${normalizedPath}`;
 }
 
+function getCleanPath(pathname?: string | null): string {
+  const cleanPath = normalizePathname(pathname)
+    .replace(/^\/?(en|zh-cn)\/?/, '')
+    .replace(/^\/+|\/+$/g, '');
+  return cleanPath ? `/${cleanPath}` : '';
+}
+
+function getZhCnPathname(pathname?: string | null): string | null {
+  const cleanPath = getCleanPath(pathname);
+  if (!cleanPath) return ROOT_PATH;
+
+  if (cleanPath === '/products/databases') return '/products/database';
+  if (
+    cleanPath === '/products/devbox' ||
+    cleanPath === '/products/app-store' ||
+    /^\/products\/app-store\/[^/]+$/.test(cleanPath)
+  ) {
+    return cleanPath;
+  }
+
+  if (cleanPath === '/blog') return cleanPath;
+  if (cleanPath.startsWith('/blog/')) {
+    const slugs = cleanPath.slice('/blog/'.length).split('/');
+    return blog.getPage(slugs, 'zh-cn') ? cleanPath : null;
+  }
+
+  if (cleanPath === '/docs') return cleanPath;
+  if (!cleanPath.startsWith('/docs/')) return null;
+
+  const slugs = cleanPath.slice('/docs/'.length).split('/');
+  if (!source.getPage(slugs, 'zh-cn')) return null;
+
+  if (cleanPath === '/docs/k8s/QA') return '/docs/advanced/k8s/QA';
+  for (const [sourcePrefix, chinesePrefix] of ZH_CN_DOCS_PATH_PREFIXES) {
+    if (
+      cleanPath === sourcePrefix ||
+      cleanPath.startsWith(`${sourcePrefix}/`)
+    ) {
+      return `${chinesePrefix}${cleanPath.slice(sourcePrefix.length)}`;
+    }
+  }
+  return cleanPath;
+}
+
+function buildZhCnUrl(pathname?: string | null): string | null {
+  const chinesePath = getZhCnPathname(pathname);
+  if (!chinesePath) return null;
+  return chinesePath === ROOT_PATH
+    ? `${DOMAIN_MAP['zh-cn']}/`
+    : `${DOMAIN_MAP['zh-cn']}${chinesePath}`;
+}
+
 /**
  * Each language has its own home domain (see DOMAIN_MAP). A page served under
  * the other domain, such as zh-cn under sealos.io, points at its home domain so
@@ -59,6 +131,9 @@ function buildCanonicalUrl(
   pathname?: string | null,
   lang: string = i18n.defaultLanguage,
 ): string {
+  if (lang === 'zh-cn') {
+    return buildZhCnUrl(pathname) ?? buildUrl(CANONICAL_DOMAIN, pathname);
+  }
   return buildUrl(DOMAIN_MAP[lang] ?? CANONICAL_DOMAIN, pathname);
 }
 
@@ -495,17 +570,15 @@ export function generateHreflangLinks(
   currentPath: string = '',
 ): Array<{ hrefLang: string; href: string }> {
   const links: Array<{ hrefLang: string; href: string }> = [];
-  const normalizedCurrentPath = normalizePathname(currentPath);
+  const cleanPath = getCleanPath(currentPath);
+  const englishPath = cleanPath || ROOT_PATH;
 
-  // Clean the current path - remove leading slash and language prefix
-  const cleanPath = normalizedCurrentPath
-    .replace(/^\/?(en|zh-cn)\/?/, '')
-    .replace(/^\/+|\/+$/g, '');
-
-  // Generate hreflang links for each supported language
   i18n.languages.forEach((lang) => {
-    const domain = getBaseUrl(lang);
-    const href = cleanPath ? `${domain}/${cleanPath}/` : `${domain}/`;
+    const href =
+      lang === 'zh-cn'
+        ? buildZhCnUrl(englishPath)
+        : buildUrl(getBaseUrl(lang), englishPath);
+    if (!href) return;
 
     // Add the hreflang link
     links.push({
@@ -516,9 +589,7 @@ export function generateHreflangLinks(
 
   // Add x-default (fallback to English domain)
   const defaultDomain = getBaseUrl('en');
-  const defaultHref = cleanPath
-    ? `${defaultDomain}/${cleanPath}/`
-    : `${defaultDomain}/`;
+  const defaultHref = buildUrl(defaultDomain, englishPath);
 
   links.push({
     hrefLang: 'x-default',
