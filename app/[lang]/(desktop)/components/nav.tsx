@@ -113,11 +113,6 @@ export function HomeNav({
   const home = getLanguageSlug(lang) || '/';
   const links = getHeaderLinks({ lang });
 
-  const signIn = (location: 'header' | 'header-mobile') => {
-    trackButton('Sign In', location, 'auth-form', '');
-    handleAuthRedirect({ openapp: getOpenBrainParam() });
-  };
-
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 8);
     onScroll();
@@ -168,18 +163,6 @@ export function HomeNav({
         </nav>
 
         <div className="sx-nav-actions">
-          <button
-            type="button"
-            className="sx-nav-link"
-            {...getRybbitCtaProps({
-              id: 'home_header_sign_in',
-              location: 'header',
-              destination: 'signup_modal',
-            })}
-            onClick={() => signIn('header')}
-          >
-            {copy.nav.signIn}
-          </button>
           <NavDownloadButton
             copy={copy.download}
             links={downloadLinks}
@@ -252,7 +235,8 @@ export function HomeNav({
           })}
           onClick={() => {
             setMenuOpen(false);
-            signIn('header-mobile');
+            trackButton('Sign In', 'header-mobile', 'auth-form', '');
+            handleAuthRedirect({ openapp: getOpenBrainParam() });
           }}
         >
           {copy.nav.signIn}
